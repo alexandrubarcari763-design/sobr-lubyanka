@@ -2,7 +2,26 @@ import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const configured=SUPABASE_URL.startsWith('https://')&&!SUPABASE_URL.includes('YOUR_')&&!SUPABASE_ANON_KEY.includes('YOUR_');
-const db=configured?createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const transient=e=>!e?.status||[408,429,500,502,503,504].includes(Number(e.status));
+async function stableFetch(input,init={}){
+ const method=(init.method||input?.method||'GET').toUpperCase(), retry=['GET','HEAD'].includes(method);
+ for(let i=0;;i++){
+  const controller=new AbortController(), parent=init.signal||input?.signal;
+  const abort=()=>controller.abort();
+  if(parent?.aborted)abort();else parent?.addEventListener('abort',abort,{once:true});
+  const timer=setTimeout(abort,12000);
+  try{
+   const response=await fetch(input,{...init,signal:controller.signal});
+   if(!retry||!response.ok&&![408,429,500,502,503,504].includes(response.status))return response;
+   if(response.ok){const body=await response.arrayBuffer();return new Response(body.byteLength?body:null,{status:response.status,statusText:response.statusText,headers:response.headers})}
+   if(i>=2)return response;
+  }catch(e){if(!retry||i>=2||parent?.aborted)throw e}
+  finally{clearTimeout(timer);parent?.removeEventListener('abort',abort)}
+  await sleep(500*2**i);
+ }
+}
+const db=configured?createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{global:{fetch:stableFetch}}):null;
 const defaults={
  recruitment:{headline:'СОБР',subtitle:'ВЫБОР СИЛЬНЕЙШИХ',text:'Не каждый готов принять вызов. Здесь ценят дисциплину, командную работу и способность действовать уверенно в сложной ситуации.',image:'sobr-hero-red.png',features:[{title:'ДИСЦИПЛИНА',text:'Профессиональная подготовка и порядок.'},{title:'БРАТСТВО',text:'Поддержка команды и взаимовыручка.'},{title:'РАЗВИТИЕ',text:'Новые задачи и возможности.'}],ctaTitle:'ТВОЁ МЕСТО МОЖЕТ БЫТЬ ЗДЕСЬ',ctaText:'Изучи правила, проверь свои знания и сделай первый шаг к вступлению в СОБР округа Лубянка.',ctaLabel:'К экзаменам →',ctaUrl:''},
  roster:[],photos:[{id:'a',title:'СОБР — Выбор сильнейших',url:'sobr-team.png'},{id:'b',title:'Постер СОБР',url:'sobr-poster.png'}],
@@ -13,7 +32,8 @@ function notice(s){$('status').textContent=s;setTimeout(()=>{if($('status').text
 function page(name){document.querySelectorAll('main > section').forEach(e=>e.classList.toggle('hidden',e.id!==name));window.scrollTo(0,0);if(name==='admin')showAdmin()}
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));
 function urlOk(u){try{let x=new URL(u,location.href);return ['https:','http:'].includes(x.protocol)}catch{return false}}
-async function fetchAll(){if(!db)return;const {data:rows,error}=await db.from('site_data').select('key,value');if(error){notice('Ошибка загрузки базы: '+error.message);return}data=structuredClone(defaults);for(const r of rows)if(Object.hasOwn(data,r.key))data[r.key]=r.value;render()}
+let fetching=false;
+async function fetchAll(){if(!db||fetching)return;fetching=true;try{const {data:rows,error}=await db.from('site_data').select('key,value');if(error){notice('Ошибка загрузки базы: '+error.message);return}data=structuredClone(defaults);for(const r of rows)if(Object.hasOwn(data,r.key))data[r.key]=r.value;render()}catch(e){notice('Нет соединения с базой. Повторим автоматически.')}finally{fetching=false}}
 async function save(key,value){if(!db)throw Error('Сначала подключите Supabase в config.js');const {error}=await db.from('site_data').upsert({key,value,updated_at:new Date().toISOString()});if(error)throw error;data[key]=value;render();notice('Сохранено в общей базе')}
 function render(){const r=data.recruitment;$('heroTitle').innerHTML=`${esc(r.headline)}<br><span>${esc(r.subtitle)}</span>`;$('heroText').textContent=r.text;$('hero').style.backgroundImage=`linear-gradient(90deg,#070a12f7,#070a1290,#070a1210),url(${JSON.stringify(r.image||'sobr-hero-red.png')})`;
 $('features').innerHTML=(r.features||[]).map(f=>`<div class="card"><h2>${esc(f.title)}</h2><p>${esc(f.text)}</p></div>`).join('');$('ctaTitle').textContent=r.ctaTitle;$('ctaText').textContent=r.ctaText;$('ctaButton').textContent=r.ctaLabel||'К экзаменам →';
@@ -27,10 +47,32 @@ $('ctaButton').onclick=()=>{const u=data.recruitment.ctaUrl;if(u&&urlOk(u))windo
 function correctAnswers(q){const raw=q.correct??q.answer??0;return [...new Set((Array.isArray(raw)?raw:[raw]).map(Number))]}
 function startTest(id){const t=data.tests.find(x=>x.id===id);if(!t)return;if(!t.questions?.length){notice('В этом экзамене пока нет вопросов');return}testActive=t;const div=$('testRunner');div.classList.remove('hidden');div.innerHTML=`<h2>${esc(t.title)}</h2><label>Игровой ник<input id="examNick" maxlength="60" required></label>${t.questions.map((q,i)=>`<fieldset class="card"><legend>${i+1}. ${esc(q.text)}</legend>${correctAnswers(q).length>1?'<p class="muted">Выберите все правильные ответы</p>':''}${(q.options||[]).map((o,j)=>`<label><input style="width:auto" type="${correctAnswers(q).length>1?'checkbox':'radio'}" name="q${i}" value="${j}"> ${esc(o)}</label>`).join('')}</fieldset>`).join('')}<button id="submitTest">Завершить экзамен</button>`;div.scrollIntoView();$('submitTest').onclick=submitTest}
 async function submitTest(){const nick=$('examNick').value.trim();if(nick.length<2)return notice('Укажите игровой ник');const qs=testActive.questions;let score=0;for(let i=0;i<qs.length;i++){const v=[...document.querySelectorAll(`input[name=q${i}]:checked`)].map(x=>Number(x.value));if(!v.length)return notice('Ответьте на все вопросы');const c=correctAnswers(qs[i]);if(v.length===c.length&&v.every(x=>c.includes(x)))score++}const percent=Math.round(score/qs.length*100);$('testRunner').innerHTML=`<h2>Результат: ${score}/${qs.length} (${percent}%)</h2><p>${percent>=testActive.pass?'Экзамен сдан':'Экзамен не сдан'}</p>`;if(db){const {error}=await db.from('exam_results').insert({test_id:testActive.id,nickname:nick,score,total:qs.length});if(error)notice('Результат показан, но не записан: '+error.message)}}
-async function showAdmin(){if(!db){$('authCard').classList.remove('hidden');$('adminPanel').classList.add('hidden');notice('Укажите Supabase URL и publishable key в config.js');return}const {data:{user:u}}=await db.auth.getUser();user=u;if(!u){role=null;$('authCard').classList.remove('hidden');$('adminPanel').classList.add('hidden');return}const {data:p,error}=await db.from('profiles').select('role').eq('id',u.id).maybeSingle();role=p?.role||null;if(error||!role){$('authCard').classList.remove('hidden');$('adminPanel').classList.add('hidden');notice('Учётная запись создана, но роль не назначена. Выполните SQL назначения владельца.');return}$('authCard').classList.add('hidden');$('adminPanel').classList.remove('hidden');$('currentUser').textContent=`${u.email} • ${role==='owner'?'Владелец':role==='high'?'Высокий уровень':'Низкий уровень'}`;drawEditorNav()}
-$('login').onclick=async()=>{if(!db)return;const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)return notice(error.message);await showAdmin()};
+let adminRequest=0;
+async function showAdmin(){
+ const request=++adminRequest;
+ const hide=()=>{$('authCard').classList.remove('hidden');$('adminPanel').classList.add('hidden')};
+ if(!db){hide();notice('Укажите Supabase URL и publishable key в config.js');return}
+ try{
+  const {data:auth,error:authError}=await db.auth.getUser();
+  if(request!==adminRequest)return;
+  if(authError&&authError.name!=='AuthSessionMissingError')throw authError;
+  const u=auth?.user;user=u;role=null;
+  if(!u){hide();return}
+  const {data:p,error}=await db.from('profiles').select('role').eq('id',u.id).maybeSingle();
+  if(request!==adminRequest)return;
+  if(error)throw error;
+  role=p?.role||null;
+  if(!['owner','high','low'].includes(role)){role=null;hide();notice('Роль не назначена. Обратитесь к владельцу.');return}
+  $('authCard').classList.add('hidden');$('adminPanel').classList.remove('hidden');
+  $('currentUser').textContent=`${u.email} • ${role==='owner'?'Владелец':role==='high'?'Высокий уровень':'Низкий уровень'}`;drawEditorNav()
+ }catch(e){if(request!==adminRequest)return;role=null;hide();notice('Не удалось проверить доступ: '+(e.message||'ошибка сети')+'. Повторите подключение.')}
+}
+
+$('login').onclick=async()=>{if(!db)return;const b=$('login');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;await showAdmin()}catch(e){notice('Ошибка входа: '+e.message)}finally{b.disabled=false}};
+const reconnect=document.createElement('button');reconnect.type='button';reconnect.textContent='Повторить подключение';reconnect.className='secondary';$('authCard').append(reconnect);reconnect.onclick=async()=>{reconnect.disabled=true;try{await showAdmin();await fetchAll()}finally{reconnect.disabled=false}};
+window.addEventListener('online',()=>{fetchAll();if(!$('admin').classList.contains('hidden'))showAdmin()});
 $('signup').onclick=async()=>{if(!db)return;const {error}=await db.auth.signUp({email:$('email').value.trim(),password:$('password').value});notice(error?error.message:'Регистрация отправлена. Подтвердите email, затем назначьте владельца через SQL.')};
-$('logout').onclick=async()=>{await db.auth.signOut();user=null;role=null;showAdmin()};
+$('logout').onclick=async()=>{++adminRequest;try{const {error}=await db.auth.signOut();if(error)throw error;user=null;role=null;showAdmin()}catch(e){notice('Ошибка выхода: '+e.message)}};
 function drawEditorNav(){const names={recruitment:'Агитация',roster:'Личный состав',photos:'Фотографии',laws:'Законы',tests:'Экзамены',tabs:'Вкладки',results:'Результаты',users:'Администраторы'};const keys=role==='low'?['roster','photos']:['recruitment','roster','photos','laws','tests','tabs','results',...(role==='owner'?['users']:[])];$('editorNav').innerHTML=keys.map(k=>`<button class="${section===k?'':'secondary'}" data-editor="${k}">${names[k]}</button>`).join('');document.querySelectorAll('[data-editor]').forEach(b=>b.onclick=()=>{section=b.dataset.editor;drawEditorNav()});if(!keys.includes(section))section=keys[0];drawEditor()}
 function field(name,value,type='text'){return `<label>${esc(name)}${type==='textarea'?`<textarea data-field="${esc(name)}">${esc(value)}</textarea>`:`<input data-field="${esc(name)}" type="${type}" value="${esc(value)}">`}</label>`}
 function drawEditor(){const e=$('editor');if(section==='recruitment'){const r=data.recruitment;e.innerHTML=`<h2>Редактирование агитации</h2>${[['Заголовок','headline'],['Подзаголовок','subtitle'],['Описание','text'],['Заголовок нижнего блока','ctaTitle'],['Текст нижнего блока','ctaText'],['Название кнопки','ctaLabel'],['Ссылка кнопки (необязательно)','ctaUrl']].map(([label,k])=>`<label>${label}<${k==='text'||k==='ctaText'?'textarea':'input'} data-r="${k}" ${k==='text'||k==='ctaText'?'':'type="text" value="'+esc(r[k])+'"'}>${k==='text'||k==='ctaText'?esc(r[k]):''}${k==='text'||k==='ctaText'?'</textarea>':''}</label>`).join('')}<h3>Преимущества</h3>${r.features.map((f,i)=>`<label>Преимущество ${i+1} — заголовок<input data-feature="${i}" data-prop="title" value="${esc(f.title)}"></label><label>Описание<textarea data-feature="${i}" data-prop="text">${esc(f.text)}</textarea></label>`).join('')}<label>Ссылка на изображение<input id="heroImage" value="${esc(r.image)}"></label><label>Или загрузить изображение (до 5 МБ)<input id="heroUpload" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="saveRecruit">Сохранить агитацию</button>`;$('saveRecruit').onclick=async()=>{try{const next=structuredClone(r);e.querySelectorAll('[data-r]').forEach(x=>next[x.dataset.r]=x.value);e.querySelectorAll('[data-feature]').forEach(x=>next.features[Number(x.dataset.feature)][x.dataset.prop]=x.value);next.image=$('heroImage').value.trim()||'sobr-hero-red.png';if($('heroUpload').files[0])next.image=await upload($('heroUpload').files[0]);if(next.ctaUrl&&!urlOk(next.ctaUrl))throw Error('Некорректная ссылка кнопки');await save('recruitment',next)}catch(err){notice(err.message)}};return}
