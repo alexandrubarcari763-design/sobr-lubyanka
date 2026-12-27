@@ -102,8 +102,13 @@ $('ctaButton').onclick=()=>{const u=data.recruitment.ctaUrl;if(u&&urlOk(u))windo
 function correctAnswers(q){const raw=q.correct??q.answer??0;return [...new Set((Array.isArray(raw)?raw:[raw]).map(Number))]}
 function startTest(id){const t=data.tests.find(x=>x.id===id);if(!t)return;if(!t.questions?.length){notice('В этом экзамене пока нет вопросов');return}testActive=t;const div=$('testRunner');div.classList.remove('hidden');div.innerHTML=`<h2>${esc(t.title)}</h2><label>Игровой ник<input id="examNick" maxlength="60" required></label>${t.questions.map((q,i)=>`<fieldset class="card"><legend>${i+1}. ${esc(q.text)}</legend>${correctAnswers(q).length>1?'<p class="muted">Выберите все правильные ответы</p>':''}${(q.options||[]).map((o,j)=>`<label><input style="width:auto" type="${correctAnswers(q).length>1?'checkbox':'radio'}" name="q${i}" value="${j}"> ${esc(o)}</label>`).join('')}</fieldset>`).join('')}<button id="submitTest">Завершить экзамен</button>`;div.scrollIntoView();$('submitTest').onclick=submitTest}
 async function submitTest(){const nick=$('examNick').value.trim();if(nick.length<2)return notice('Укажите игровой ник');const qs=testActive.questions;let score=0;for(let i=0;i<qs.length;i++){const v=[...document.querySelectorAll(`input[name=q${i}]:checked`)].map(x=>Number(x.value));if(!v.length)return notice('Ответьте на все вопросы');const c=correctAnswers(qs[i]);if(v.length===c.length&&v.every(x=>c.includes(x)))score++}const percent=Math.round(score/qs.length*100);$('testRunner').innerHTML=`<h2>Результат: ${score}/${qs.length} (${percent}%)</h2><p>${percent>=testActive.pass?'Экзамен сдан':'Экзамен не сдан'}</p>`;if(db){const {error}=await db.from('exam_results').insert({test_id:testActive.id,nickname:nick,score,total:qs.length});if(error)notice('Результат показан, но не записан: '+error.message)}}
-let adminRequest=0;
+let adminRequest=0,recovering=false;
+function showRecovery(){
+ ++adminRequest;recovering=true;document.querySelectorAll('main > section').forEach(e=>e.classList.toggle('hidden',e.id!=='admin'));$('authCard').classList.add('hidden');$('adminPanel').classList.add('hidden');$('recoveryCard').classList.remove('hidden');window.scrollTo(0,0);
+}
 async function showAdmin(){
+ if(recovering){showRecovery();return}
+ $('recoveryCard').classList.add('hidden');
  const request=++adminRequest;
  const hide=()=>{$('authCard').classList.remove('hidden');$('adminPanel').classList.add('hidden')};
  if(!db){hide();notice('Укажите Supabase URL и publishable key в config.js');return}
@@ -124,6 +129,29 @@ async function showAdmin(){
 }
 
 $('login').onclick=async()=>{if(!db)return;if(!$('email').value.trim()||!$('password').value){notice('Введите email и пароль');return}if(!$('email').validity.valid){notice('Введите корректный email');return}const b=$('login');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;await showAdmin()}catch(e){notice('Ошибка входа: '+e.message)}finally{b.disabled=false}};
+$('forgotPassword').onclick=async()=>{
+ if(!db)return;const field=$('email'),email=field.value.trim(),msg=$('resetMessage');
+ if(!email||!field.validity.valid){msg.textContent='Укажите email своего аккаунта.';field.focus();return}
+ const b=$('forgotPassword');b.disabled=true;msg.textContent='Отправляем ссылку…';
+ try{const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:'https://sobr-lubyanka.com/'});if(error)throw error;
+ msg.textContent='Если этот email зарегистрирован, письмо со ссылкой поступит на почту. Проверьте также папку «Спам».';
+ }catch(e){msg.textContent='Не удалось отправить письмо. '+(e.message||'Попробуйте позже.')}finally{b.disabled=false}
+};
+$('changePassword').onclick=()=>showRecovery();
+$('cancelRecovery').onclick=()=>{recovering=false;$('recoveryPassword').value='';$('confirmPassword').value='';$('recoveryMessage').textContent='';showAdmin()};
+$('saveNewPassword').onclick=async()=>{
+ if(!db||!recovering)return;
+ const password=$('recoveryPassword').value,confirm=$('confirmPassword').value,msg=$('recoveryMessage'),b=$('saveNewPassword');
+ if(password.length<12){msg.textContent='Пароль должен содержать не менее 12 символов.';return}
+ if(password!==confirm){msg.textContent='Пароли не совпадают.';return}
+ b.disabled=true;msg.textContent='Сохраняем новый пароль…';
+ try{
+  const {data:auth,error:authError}=await db.auth.getUser();if(authError||!auth?.user)throw Error('Ссылка недействительна или истекла. Запросите новую.');
+  const {error}=await db.auth.updateUser({password});if(error)throw error;
+  $('recoveryPassword').value='';$('confirmPassword').value='';$('recoveryMessage').textContent='';recovering=false;
+  await db.auth.signOut({scope:'local'});$('password').value='';await showAdmin();$('resetMessage').textContent='Пароль изменён. Войдите с новым паролем.';
+ }catch(e){msg.textContent=e.message||'Не удалось изменить пароль.'}finally{b.disabled=false}
+};
 const reconnect=document.createElement('button');reconnect.type='button';reconnect.textContent='Повторить подключение';reconnect.className='secondary';$('authCard').append(reconnect);reconnect.onclick=async()=>{reconnect.disabled=true;try{await showAdmin();await fetchAll()}finally{reconnect.disabled=false}};
 window.addEventListener('online',()=>{fetchAll();if(!$('admin').classList.contains('hidden'))showAdmin()});
 $('signup').onclick=async()=>{if(!db)return;if(!$('email').value.trim()||!$('password').value){notice('Введите email и пароль');return}if(!$('email').validity.valid){notice('Введите корректный email');return}const {error}=await db.auth.signUp({email:$('email').value.trim(),password:$('password').value});notice(error?error.message:'Регистрация отправлена. Подтвердите email, затем назначьте владельца через SQL.')};
@@ -202,4 +230,4 @@ async function resultsEditor(){
   }catch(err){notice('Ошибка удаления: '+err.message);b.disabled=false}
  });
 }
-render();if(db){fetchAll();db.auth.onAuthStateChange(()=>{if(!$('admin').classList.contains('hidden'))setTimeout(showAdmin,0)});document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchAll()});setInterval(fetchAll,30000)}else notice('Для публичной работы заполните config.js и настройте Supabase.');
+render();if(db){fetchAll();db.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'&&session){recovering=true;setTimeout(showRecovery,0);return}if(event==='SIGNED_OUT')recovering=false;if(!$('admin').classList.contains('hidden')&&!recovering)setTimeout(showAdmin,0)});document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchAll()});setInterval(fetchAll,30000)}else notice('Для публичной работы заполните config.js и настройте Supabase.');
