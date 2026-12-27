@@ -1,5 +1,5 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
-import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
+import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js?v=20261227-restore-db';
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const configured=SUPABASE_URL.startsWith('https://')&&!SUPABASE_URL.includes('YOUR_')&&!SUPABASE_ANON_KEY.includes('YOUR_');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -123,10 +123,10 @@ async function showAdmin(){
  }catch(e){if(request!==adminRequest)return;role=null;hide();notice('Не удалось проверить доступ: '+(e.message||'ошибка сети')+'. Повторите подключение.')}
 }
 
-$('login').onclick=async()=>{if(!db)return;const b=$('login');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;await showAdmin()}catch(e){notice('Ошибка входа: '+e.message)}finally{b.disabled=false}};
+$('login').onclick=async()=>{if(!db)return;if(!$('email').value.trim()||!$('password').value){notice('Введите email и пароль');return}if(!$('email').validity.valid){notice('Введите корректный email');return}const b=$('login');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;await showAdmin()}catch(e){notice('Ошибка входа: '+e.message)}finally{b.disabled=false}};
 const reconnect=document.createElement('button');reconnect.type='button';reconnect.textContent='Повторить подключение';reconnect.className='secondary';$('authCard').append(reconnect);reconnect.onclick=async()=>{reconnect.disabled=true;try{await showAdmin();await fetchAll()}finally{reconnect.disabled=false}};
 window.addEventListener('online',()=>{fetchAll();if(!$('admin').classList.contains('hidden'))showAdmin()});
-$('signup').onclick=async()=>{if(!db)return;const {error}=await db.auth.signUp({email:$('email').value.trim(),password:$('password').value});notice(error?error.message:'Регистрация отправлена. Подтвердите email, затем назначьте владельца через SQL.')};
+$('signup').onclick=async()=>{if(!db)return;if(!$('email').value.trim()||!$('password').value){notice('Введите email и пароль');return}if(!$('email').validity.valid){notice('Введите корректный email');return}const {error}=await db.auth.signUp({email:$('email').value.trim(),password:$('password').value});notice(error?error.message:'Регистрация отправлена. Подтвердите email, затем назначьте владельца через SQL.')};
 $('logout').onclick=async()=>{++adminRequest;try{const {error}=await db.auth.signOut();if(error)throw error;user=null;role=null;showAdmin()}catch(e){notice('Ошибка выхода: '+e.message)}};
 function drawEditorNav(){const names={recruitment:'Агитация',roster:'Личный состав',photos:'Фотографии',laws:'Законы',tests:'Экзамены',tabs:'Вкладки',results:'Результаты',users:'Администраторы'};const keys=role==='low'?['roster','photos']:['recruitment','roster','photos','laws','tests','tabs','results',...(role==='owner'?['users']:[])];$('editorNav').innerHTML=keys.map(k=>`<button class="${section===k?'':'secondary'}" data-editor="${k}">${names[k]}</button>`).join('');document.querySelectorAll('[data-editor]').forEach(b=>b.onclick=()=>{section=b.dataset.editor;drawEditorNav()});if(!keys.includes(section))section=keys[0];drawEditor()}
 function field(name,value,type='text'){return `<label>${esc(name)}${type==='textarea'?`<textarea data-field="${esc(name)}">${esc(value)}</textarea>`:`<input data-field="${esc(name)}" type="${type}" value="${esc(value)}">`}</label>`}
