@@ -35,20 +35,44 @@ function urlOk(u){try{let x=new URL(u,location.href);return ['https:','http:'].i
 let fetching=false;
 async function fetchAll(){if(!db||fetching)return;fetching=true;try{const {data:rows,error}=await db.from('site_data').select('key,value');if(error){notice('Ошибка загрузки базы: '+error.message);return}data=structuredClone(defaults);for(const r of rows)if(Object.hasOwn(data,r.key))data[r.key]=r.value;render()}catch(e){notice('Нет соединения с базой. Повторим автоматически.')}finally{fetching=false}}
 async function save(key,value){if(!db)throw Error('Сначала подключите Supabase в config.js');const {error}=await db.from('site_data').upsert({key,value,updated_at:new Date().toISOString()});if(error)throw error;data[key]=value;render();notice('Сохранено в общей базе')}
+function photoButton(src,title='Фотография',inline=false){
+ if(!src||!urlOk(src))return '';
+ return `<button type="button" class="photo-thumb${inline?' inline-photo':''}" data-photo-src="${esc(src)}" data-photo-title="${esc(title||'Фотография')}" aria-label="Открыть фото: ${esc(title||'Фотография')}"><img src="${esc(src)}" alt="${esc(title||'Фотография')}" loading="lazy"></button>`;
+}
+let photoSet=[],photoIndex=0;
+function showPhoto(index){
+ if(!photoSet.length)return;
+ photoIndex=(index+photoSet.length)%photoSet.length;const {src,title}=photoSet[photoIndex],image=$('photoViewImage');
+ $('photoViewError').classList.add('hidden');image.classList.remove('hidden');image.alt=title;image.src=src;$('photoViewCaption').textContent=title;
+ $('photoViewCount').textContent=photoSet.length>1?`${photoIndex+1} / ${photoSet.length}`:'';
+ for(const id of ['photoPrev','photoNext'])$(id).classList.toggle('hidden',photoSet.length<2);
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest?.('[data-photo-src]');if(!button)return;
+ const root=button.closest('#photoGrid,.formatted-text')||button.parentElement;
+ const buttons=[...root.querySelectorAll('[data-photo-src]')];photoSet=buttons.map(b=>({src:b.dataset.photoSrc,title:b.dataset.photoTitle||'Фотография'}));showPhoto(Math.max(0,buttons.indexOf(button)));
+ const dialog=$('photoViewer');if(!dialog.open)dialog.showModal();
+});
+$('photoClose').onclick=()=>$('photoViewer').close();
+$('photoPrev').onclick=()=>showPhoto(photoIndex-1);$('photoNext').onclick=()=>showPhoto(photoIndex+1);
+$('photoViewer').addEventListener('click',event=>{if(event.target===$('photoViewer'))$('photoViewer').close()});
+$('photoViewer').addEventListener('keydown',event=>{if(event.key==='ArrowLeft'){event.preventDefault();showPhoto(photoIndex-1)}else if(event.key==='ArrowRight'){event.preventDefault();showPhoto(photoIndex+1)}});
+$('photoViewImage').addEventListener('error',()=>{$('photoViewImage').classList.add('hidden');$('photoViewError').classList.remove('hidden')});
+$('photoViewer').addEventListener('close',()=>{$('photoViewImage').removeAttribute('src');photoSet=[]});
 function formatTabBody(raw){
  const source=String(raw??'').replace(/\r\n?/g,'\n');
- const safeLink=(label,url)=>{
-  try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol))return esc(label);return `<a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`}catch{return esc(label)}
+ const safeLink=(label,url,embed=false)=>{
+  try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol))return esc(label);if(embed||/\.(?:jpe?g|png|webp|gif|avif)$/i.test(parsed.pathname))return photoButton(parsed.href,label===url?'Фотография':label,true);return `<a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`}catch{return esc(label)}
  };
  const inline=s=>{
-  const tokens=/`([^`\n]+)`|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+?)(?=[.,!?;:]?(?:\s|$)|[<>])/g;
+  const tokens=/`([^`\n]+)`|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|(!?)\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+?)(?=[.,!?;:]?(?:\s|$)|[<>])/g;
   let out='',last=0;
   for(const m of s.matchAll(tokens)){
    out+=esc(s.slice(last,m.index));
    if(m[1]!==undefined)out+=`<code>${esc(m[1])}</code>`;
    else if(m[2]!==undefined||m[3]!==undefined)out+=`<strong>${esc(m[2]??m[3])}</strong>`;
    else if(m[4]!==undefined||m[5]!==undefined)out+=`<em>${esc(m[4]??m[5])}</em>`;
-   else out+=safeLink(m[6]??m[8],m[7]??m[8]);
+   else out+=safeLink(m[7]??m[9],m[8]??m[9],m[6]==='!');
    last=m.index+m[0].length;
   }
   return out+esc(s.slice(last));
@@ -79,12 +103,16 @@ function bindTabPreview(container){
   const controls=document.createElement('div');controls.className='format-tools actions';
   const add=document.createElement('button');add.type='button';add.className='secondary';add.textContent='+ Новый абзац';
   const hint=document.createElement('span');hint.className='muted small';hint.textContent='Shift + Enter — перенос строки';
-  controls.append(add,hint);
+  const photo=document.createElement('button');photo.type='button';photo.className='secondary';photo.textContent='+ Вставить фото';
+  const fileInput=document.createElement('input');fileInput.type='file';fileInput.accept='image/jpeg,image/png,image/webp';fileInput.hidden=true;
+  controls.append(add,photo,fileInput,hint);
   const preview=document.createElement('div');preview.className='card format-preview';const title=document.createElement('h3');title.textContent='Предпросмотр';
   const body=document.createElement('div');body.className='formatted-text';preview.append(title,body);
   field.closest('label').after(controls,preview);
   const refresh=()=>{body.innerHTML=formatTabBody(field.value)||'<span class="muted">Введите текст</span>'};
   const insert=text=>{field.focus();field.setRangeText(text,field.selectionStart,field.selectionEnd,'end');field.dispatchEvent(new Event('input',{bubbles:true}))};
+  photo.addEventListener('mousedown',event=>event.preventDefault());photo.addEventListener('click',()=>fileInput.click());
+  fileInput.addEventListener('change',async()=>{const file=fileInput.files[0];if(!file)return;const start=field.selectionStart,end=field.selectionEnd;photo.disabled=true;photo.textContent='Загрузка…';try{const url=await upload(file);if(field.isConnected){field.setSelectionRange(start,end);insert('\n\n![Фотография]('+url+')\n\n');notice('Фото загружено. Сохраните изменения.')}}catch(err){notice(err.message)}finally{fileInput.value='';photo.disabled=false;photo.textContent='+ Вставить фото'}});
   add.addEventListener('mousedown',event=>event.preventDefault());add.addEventListener('click',()=>insert('\n\n'));
   field.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.shiftKey&&!event.isComposing){event.preventDefault();insert('\n')}});
   field.addEventListener('input',refresh);refresh();
@@ -94,7 +122,7 @@ function render(){const r=data.recruitment;$('heroTitle').innerHTML=`${esc(r.hea
 $('features').innerHTML=(r.features||[]).map(f=>`<div class="card"><h2>${esc(f.title)}</h2><div class="formatted-text">${formatTabBody(f.text)}</div></div>`).join('');$('ctaTitle').textContent=r.ctaTitle;$('ctaText').innerHTML=formatTabBody(r.ctaText);$('ctaButton').textContent=r.ctaLabel||'К экзаменам →';
 $('rosterRows').innerHTML=(data.roster||[]).map(x=>`<tr><td>${esc(x.nick)}</td><td>${esc(x.callsign)}</td><td>${esc(x.rank)}</td><td>${esc(x.militaryRank||"—")}</td></tr>`).join('');
 $('lawCards').innerHTML=(data.laws||[]).map(x=>`<div class="card"><h2>${esc(x.title)}</h2><div class="formatted-text">${formatTabBody(x.description)}</div>${urlOk(x.url)?`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Открыть закон</a>`:''}</div>`).join('');
-$('photoGrid').innerHTML=(data.photos||[]).map(x=>`<div class="card"><a href="${esc(urlOk(x.url)?x.url:'#')}" target="_blank" rel="noopener noreferrer"><img src="${esc(x.url)}" alt="${esc(x.title)}"></a><h3>${esc(x.title)}</h3></div>`).join('');
+$('photoGrid').innerHTML=(data.photos||[]).map(x=>`<div class="card">${photoButton(x.url,x.title)}<h3>${esc(x.title||'Фотография')}</h3></div>`).join('')||'<p class="muted">Фотографии пока не добавлены.</p>';
 $('testCatalog').innerHTML=(data.tests||[]).map(x=>`<div class="card"><h2>${esc(x.title)}</h2><p>${x.questions?.length||0} вопросов • порог ${Number(x.pass)||80}%</p><button data-test="${esc(x.id)}">Начать</button></div>`).join('');document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>startTest(b.dataset.test));
 $('customNav').innerHTML=(data.tabs||[]).map(t=>`<button class="secondary" data-custom="${esc(t.id)}">${esc(t.title)}</button>`).join('');document.querySelectorAll('[data-custom]').forEach(b=>b.onclick=()=>{const t=data.tabs.find(x=>x.id===b.dataset.custom);if(!t)return;$('customTitle').textContent=t.title;$('customBody').innerHTML=formatTabBody(t.body);page('custom')});
 }
@@ -164,7 +192,7 @@ const key=section,items=data[key]||[];const schemas={roster:[['nick','Игров
 e.innerHTML=`<h2>${{roster:'Личный состав',photos:'Фотографии',laws:'Законы',tests:'Экзамены',tabs:'Вкладки'}[key]}</h2><p class="muted">Выберите запись для редактирования или создайте новую.</p><div id="itemList"></div><h3 id="formHeading">Новая запись</h3><div id="editFields"></div>${key==='photos'?'<label>Загрузить фото (до 5 МБ)<input type="file" id="itemUpload" accept="image/jpeg,image/png,image/webp"></label>':''}<div class="actions"><button id="saveItem">Сохранить</button><button class="secondary" id="clearItem">Очистить</button></div>`;
 let editing=null;const reset=()=>{editing=null;$('formHeading').textContent='Новая запись';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}"></textarea>`:`<input data-key="${k}" value="">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))};
 const list=()=>{$('itemList').innerHTML=items.map((x,i)=>`<div class="item row"><strong>${esc(x.title||x.nick||'Запись')}</strong><div class="actions"><button class="secondary" data-edit="${i}">Изменить</button><button class="danger" data-delete="${i}">Удалить</button></div></div>`).join('');e.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{editing=Number(b.dataset.edit);$('formHeading').textContent='Редактирование';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}">${esc(k==='questions'?JSON.stringify(items[editing][k]||[],null,2):items[editing][k])}</textarea>`:`<input data-key="${k}" value="${esc(items[editing][k])}">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))});e.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить запись?'))return;try{const a=items.filter((_,i)=>i!==Number(b.dataset.delete));await save(key,a);drawEditor()}catch(err){notice(err.message)}})};
-reset();list();$('clearItem').onclick=reset;$('saveItem').onclick=async()=>{try{const x=editing===null?{id:crypto.randomUUID()}:structuredClone(items[editing]);e.querySelectorAll('[data-key]').forEach(input=>{let v=input.dataset.key==='body'?input.value:input.value.trim();if(input.dataset.key==='questions')v=JSON.parse(v||'[]');if(['pass','minutes'].includes(input.dataset.key))v=Number(v);x[input.dataset.key]=v});if(key==='photos'&&$('itemUpload').files[0])x.url=await upload($('itemUpload').files[0]);if(key==='photos'&&!urlOk(x.url))throw Error('Укажите URL фотографии или загрузите файл');if(key==='laws'&&!urlOk(x.url))throw Error('Некорректная ссылка');if(key==='tests'&&!Array.isArray(x.questions))throw Error('Вопросы должны быть массивом JSON');const next=[...items];if(editing===null)next.push(x);else next[editing]=x;await save(key,next);drawEditor()}catch(err){notice(err.message)}}}
+reset();list();$('clearItem').onclick=reset;$('saveItem').onclick=async()=>{try{const x=editing===null?{id:crypto.randomUUID()}:structuredClone(items[editing]);e.querySelectorAll('[data-key]').forEach(input=>{let v=input.dataset.key==='body'?input.value:input.value.trim();if(input.dataset.key==='questions')v=JSON.parse(v||'[]');if(['pass','minutes'].includes(input.dataset.key))v=Number(v);x[input.dataset.key]=v});if(key==='photos'&&$('itemUpload').files[0]){const file=$('itemUpload').files[0];x.url=await upload(file);if(!x.title)x.title=file.name.replace(/\.[^.]+$/,'')}if(key==='photos'&&!urlOk(x.url))throw Error('Укажите URL фотографии или загрузите файл');if(key==='laws'&&!urlOk(x.url))throw Error('Некорректная ссылка');if(key==='tests'&&!Array.isArray(x.questions))throw Error('Вопросы должны быть массивом JSON');const next=[...items];if(editing===null)next.push(x);else next[editing]=x;await save(key,next);drawEditor()}catch(err){notice(err.message)}}}
 
 // Удобный редактор экзаменов: поля вместо ручного JSON.
 function testsEditor(){
