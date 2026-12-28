@@ -29,8 +29,52 @@ const defaults={
  tests:[{id:'intro',title:'Вступительный экзамен СОБР',pass:80,minutes:15,questions:[]}],tabs:[]};
 let data=structuredClone(defaults),user=null,role=null,section='recruitment',testActive=null;
 function notice(s){$('status').textContent=s;setTimeout(()=>{if($('status').textContent===s)$('status').textContent=''},6000)}
-function page(name){document.querySelectorAll('main > section').forEach(e=>e.classList.toggle('hidden',e.id!==name));window.scrollTo(0,0);if(name==='admin')showAdmin()}
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));
+const navGroups={docs:'Документация',training:'Подготовка',operations:'Операции',other:'Другое'};
+let currentPage='landing',currentCustom=null,navSignature=null;
+function tabCategory(tab){
+ if(Object.hasOwn(navGroups,tab.category))return tab.category;
+ const title=String(tab.title||'').trim().toLowerCase().replace(/ё/g,'е');
+ if(/устав|обязанност|этик|закон|документ|регламент|правила/.test(title))return 'docs';
+ if(/форм[аы]|отработк|подготовк|тренировк|кто/.test(title))return 'training';
+ if(/поставок|поставк|ограблен|операци/.test(title))return 'operations';
+ return 'other';
+}
+function closeGroups(except=null){document.querySelectorAll('.nav-group-toggle').forEach(button=>{if(button===except)return;button.setAttribute('aria-expanded','false');const panel=document.getElementById(button.getAttribute('aria-controls'));if(panel)panel.hidden=true})}
+function closeNav(){closeGroups();$('navLinks').classList.remove('is-open');$('navToggle').setAttribute('aria-expanded','false')}
+function updateActiveNav(){
+ document.querySelectorAll('.site-header [data-page],.site-header [data-custom]').forEach(button=>{
+ const active=button.hasAttribute('data-page')?button.dataset.page===currentPage:currentPage==='custom'&&button.dataset.custom===currentCustom;
+ button.classList.toggle('is-active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+ });
+ document.querySelectorAll('.nav-group').forEach(group=>group.querySelector('.nav-group-toggle').classList.toggle('is-active',!!group.querySelector('.nav-dropdown .is-active')));
+}
+function page(name){currentPage=name;if(name!=='custom')currentCustom=null;document.querySelectorAll('main > section').forEach(e=>e.classList.toggle('hidden',e.id!==name));closeNav();updateActiveNav();window.scrollTo(0,0);if(name==='admin')showAdmin()}
+function drawPublicNav(){
+ const tabs=Array.isArray(data.tabs)?data.tabs:[];
+ const signature=JSON.stringify(tabs.map(t=>[t.id,t.title,tabCategory(t)]));
+ if(signature!==navSignature){
+  const groups={docs:[{page:'laws',title:'Законы'}],training:[],operations:[],other:[]};
+  tabs.forEach(t=>groups[tabCategory(t)].push({custom:t.id,title:t.title}));
+  $('customNav').innerHTML=Object.entries(navGroups).filter(([id])=>groups[id].length).map(([id,label])=>`<div class="nav-group"><button type="button" class="nav-group-toggle" aria-expanded="false" aria-controls="nav-group-${id}">${label}<span class="nav-chevron" aria-hidden="true"></span></button><div class="nav-dropdown" id="nav-group-${id}" hidden>${groups[id].map(item=>`<button type="button" ${item.page?'data-page="'+esc(item.page)+'"':'data-custom="'+esc(item.custom)+'"'}>${esc(item.title)}</button>`).join('')}</div></div>`).join('');
+  navSignature=signature;
+ }
+ updateActiveNav();
+}
+$('navToggle').onclick=()=>{const open=!$('navLinks').classList.contains('is-open');$('navLinks').classList.toggle('is-open',open);$('navToggle').setAttribute('aria-expanded',String(open));if(!open)closeGroups()};
+document.querySelector('.site-header').addEventListener('click',event=>{
+ const button=event.target.closest('button');if(!button)return;
+ if(button.classList.contains('nav-group-toggle')){
+  const open=button.getAttribute('aria-expanded')!=='true';closeGroups(button);button.setAttribute('aria-expanded',String(open));document.getElementById(button.getAttribute('aria-controls')).hidden=!open;return;
+ }
+ if(button.hasAttribute('data-page')){page(button.dataset.page);return}
+ if(button.hasAttribute('data-custom')){
+  const t=(data.tabs||[]).find(x=>String(x.id)===button.dataset.custom);if(!t)return;
+  currentCustom=String(t.id);$('customTitle').textContent=t.title;$('customBody').innerHTML=formatTabBody(t.body);page('custom');
+ }
+});
+document.addEventListener('click',event=>{if(!event.target.closest('.site-header'))closeNav()});
+document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;const open=document.querySelector('.nav-group-toggle[aria-expanded="true"]');if(open){closeGroups();open.focus()}else if($('navLinks').classList.contains('is-open')){closeNav();$('navToggle').focus()}});
+
 function urlOk(u){try{let x=new URL(u,location.href);return ['https:','http:'].includes(x.protocol)}catch{return false}}
 let fetching=false;
 async function fetchAll(){if(!db||fetching)return;fetching=true;try{const {data:rows,error}=await db.from('site_data').select('key,value');if(error){notice('Ошибка загрузки базы: '+error.message);return}data=structuredClone(defaults);for(const r of rows)if(Object.hasOwn(data,r.key))data[r.key]=r.value;render()}catch(e){notice('Нет соединения с базой. Повторим автоматически.')}finally{fetching=false}}
@@ -124,7 +168,7 @@ $('rosterRows').innerHTML=(data.roster||[]).map(x=>`<tr><td>${esc(x.nick)}</td><
 $('lawCards').innerHTML=(data.laws||[]).map(x=>`<div class="card"><h2>${esc(x.title)}</h2><div class="formatted-text">${formatTabBody(x.description)}</div>${urlOk(x.url)?`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Открыть закон</a>`:''}</div>`).join('');
 $('photoGrid').innerHTML=(data.photos||[]).map(x=>`<div class="card">${photoButton(x.url,x.title)}<h3>${esc(x.title||'Фотография')}</h3></div>`).join('')||'<p class="muted">Фотографии пока не добавлены.</p>';
 $('testCatalog').innerHTML=(data.tests||[]).map(x=>`<div class="card"><h2>${esc(x.title)}</h2><p>${x.questions?.length||0} вопросов • порог ${Number(x.pass)||80}%</p><button data-test="${esc(x.id)}">Начать</button></div>`).join('');document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>startTest(b.dataset.test));
-$('customNav').innerHTML=(data.tabs||[]).map(t=>`<button class="secondary" data-custom="${esc(t.id)}">${esc(t.title)}</button>`).join('');document.querySelectorAll('[data-custom]').forEach(b=>b.onclick=()=>{const t=data.tabs.find(x=>x.id===b.dataset.custom);if(!t)return;$('customTitle').textContent=t.title;$('customBody').innerHTML=formatTabBody(t.body);page('custom')});
+drawPublicNav();
 }
 $('ctaButton').onclick=()=>{const u=data.recruitment.ctaUrl;if(u&&urlOk(u))window.open(u,'_blank','noopener,noreferrer');else page('tests')};
 function correctAnswers(q){const raw=q.correct??q.answer??0;return [...new Set((Array.isArray(raw)?raw:[raw]).map(Number))]}
@@ -132,7 +176,7 @@ function startTest(id){const t=data.tests.find(x=>x.id===id);if(!t)return;if(!t.
 async function submitTest(){const nick=$('examNick').value.trim();if(nick.length<2)return notice('Укажите игровой ник');const qs=testActive.questions;let score=0;for(let i=0;i<qs.length;i++){const v=[...document.querySelectorAll(`input[name=q${i}]:checked`)].map(x=>Number(x.value));if(!v.length)return notice('Ответьте на все вопросы');const c=correctAnswers(qs[i]);if(v.length===c.length&&v.every(x=>c.includes(x)))score++}const percent=Math.round(score/qs.length*100);$('testRunner').innerHTML=`<h2>Результат: ${score}/${qs.length} (${percent}%)</h2><p>${percent>=testActive.pass?'Экзамен сдан':'Экзамен не сдан'}</p>`;if(db){const {error}=await db.from('exam_results').insert({test_id:testActive.id,nickname:nick,score,total:qs.length});if(error)notice('Результат показан, но не записан: '+error.message)}}
 let adminRequest=0,recovering=false;
 function showRecovery(){
- ++adminRequest;recovering=true;document.querySelectorAll('main > section').forEach(e=>e.classList.toggle('hidden',e.id!=='admin'));$('authCard').classList.add('hidden');$('adminPanel').classList.add('hidden');$('recoveryCard').classList.remove('hidden');window.scrollTo(0,0);
+ ++adminRequest;recovering=true;currentPage='admin';currentCustom=null;closeNav();updateActiveNav();document.querySelectorAll('main > section').forEach(e=>e.classList.toggle('hidden',e.id!=='admin'));$('authCard').classList.add('hidden');$('adminPanel').classList.add('hidden');$('recoveryCard').classList.remove('hidden');window.scrollTo(0,0);
 }
 async function showAdmin(){
  if(recovering){showRecovery();return}
@@ -186,12 +230,17 @@ $('signup').onclick=async()=>{if(!db)return;if(!$('email').value.trim()||!$('pas
 $('logout').onclick=async()=>{++adminRequest;try{const {error}=await db.auth.signOut();if(error)throw error;user=null;role=null;showAdmin()}catch(e){notice('Ошибка выхода: '+e.message)}};
 function drawEditorNav(){const names={recruitment:'Агитация',roster:'Личный состав',photos:'Фотографии',laws:'Законы',tests:'Экзамены',tabs:'Вкладки',results:'Результаты',users:'Администраторы'};const keys=role==='low'?['roster','photos']:['recruitment','roster','photos','laws','tests','tabs','results',...(role==='owner'?['users']:[])];$('editorNav').innerHTML=keys.map(k=>`<button class="${section===k?'':'secondary'}" data-editor="${k}">${names[k]}</button>`).join('');document.querySelectorAll('[data-editor]').forEach(b=>b.onclick=()=>{section=b.dataset.editor;drawEditorNav()});if(!keys.includes(section))section=keys[0];drawEditor()}
 function field(name,value,type='text'){return `<label>${esc(name)}${type==='textarea'?`<textarea data-field="${esc(name)}">${esc(value)}</textarea>`:`<input data-field="${esc(name)}" type="${type}" value="${esc(value)}">`}</label>`}
+function categoryField(value='auto'){
+ const options=[['auto','Автоматически по названию'],...Object.entries(navGroups)];
+ const selected=Object.hasOwn(navGroups,value)?value:'auto';
+ return `<select data-key="category">${options.map(([id,label])=>`<option value="${id}" ${id===selected?'selected':''}>${esc(label)}</option>`).join('')}</select>`;
+}
 function drawEditor(){const e=$('editor');if(section==='recruitment'){const r=data.recruitment;e.innerHTML=`<h2>Редактирование агитации</h2>${[['Заголовок','headline'],['Подзаголовок','subtitle'],['Описание','text'],['Заголовок нижнего блока','ctaTitle'],['Текст нижнего блока','ctaText'],['Название кнопки','ctaLabel'],['Ссылка кнопки (необязательно)','ctaUrl']].map(([label,k])=>`<label>${label}<${k==='text'||k==='ctaText'?'textarea':'input'} data-r="${k}" ${k==='text'||k==='ctaText'?'':'type="text" value="'+esc(r[k])+'"'}>${k==='text'||k==='ctaText'?esc(r[k]):''}${k==='text'||k==='ctaText'?'</textarea>':''}</label>`).join('')}<h3>Преимущества</h3>${r.features.map((f,i)=>`<label>Преимущество ${i+1} — заголовок<input data-feature="${i}" data-prop="title" value="${esc(f.title)}"></label><label>Описание<textarea data-feature="${i}" data-prop="text">${esc(f.text)}</textarea></label>`).join('')}<label>Ссылка на изображение<input id="heroImage" value="${esc(r.image)}"></label><label>Или загрузить изображение (до 5 МБ)<input id="heroUpload" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="saveRecruit">Сохранить агитацию</button>`;bindTabPreview(e);$('saveRecruit').onclick=async()=>{try{const next=structuredClone(r);e.querySelectorAll('[data-r]').forEach(x=>next[x.dataset.r]=x.value);e.querySelectorAll('[data-feature]').forEach(x=>next.features[Number(x.dataset.feature)][x.dataset.prop]=x.value);next.image=$('heroImage').value.trim()||'sobr-hero-red.png';if($('heroUpload').files[0])next.image=await upload($('heroUpload').files[0]);if(next.ctaUrl&&!urlOk(next.ctaUrl))throw Error('Некорректная ссылка кнопки');await save('recruitment',next)}catch(err){notice(err.message)}};return}
 if(section==='users'){usersEditor();return}if(section==='results'){resultsEditor();return}if(section==='tests'){testsEditor();return}
-const key=section,items=data[key]||[];const schemas={roster:[['nick','Игровой ник'],['callsign','Позывной'],['rank','Должность'],['militaryRank','Звание']],photos:[['title','Название'],['url','Ссылка на фото']],laws:[['title','Название'],['description','Описание'],['url','Ссылка']],tests:[['title','Название'],['pass','Порог (%)'],['minutes','Время (мин)'],['questions','Вопросы (JSON)']],tabs:[['title','Название'],['body','Содержимое']]};
+const key=section,items=data[key]||[];const schemas={roster:[['nick','Игровой ник'],['callsign','Позывной'],['rank','Должность'],['militaryRank','Звание']],photos:[['title','Название'],['url','Ссылка на фото']],laws:[['title','Название'],['description','Описание'],['url','Ссылка']],tests:[['title','Название'],['pass','Порог (%)'],['minutes','Время (мин)'],['questions','Вопросы (JSON)']],tabs:[['title','Название'],['category','Категория в меню'],['body','Содержимое']]};
 e.innerHTML=`<h2>${{roster:'Личный состав',photos:'Фотографии',laws:'Законы',tests:'Экзамены',tabs:'Вкладки'}[key]}</h2><p class="muted">Выберите запись для редактирования или создайте новую.</p><div id="itemList"></div><h3 id="formHeading">Новая запись</h3><div id="editFields"></div>${key==='photos'?'<label>Загрузить фото (до 5 МБ)<input type="file" id="itemUpload" accept="image/jpeg,image/png,image/webp"></label>':''}<div class="actions"><button id="saveItem">Сохранить</button><button class="secondary" id="clearItem">Очистить</button></div>`;
-let editing=null;const reset=()=>{editing=null;$('formHeading').textContent='Новая запись';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}"></textarea>`:`<input data-key="${k}" value="">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))};
-const list=()=>{$('itemList').innerHTML=items.map((x,i)=>`<div class="item row"><strong>${esc(x.title||x.nick||'Запись')}</strong><div class="actions"><button class="secondary" data-edit="${i}">Изменить</button><button class="danger" data-delete="${i}">Удалить</button></div></div>`).join('');e.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{editing=Number(b.dataset.edit);$('formHeading').textContent='Редактирование';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}">${esc(k==='questions'?JSON.stringify(items[editing][k]||[],null,2):items[editing][k])}</textarea>`:`<input data-key="${k}" value="${esc(items[editing][k])}">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))});e.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить запись?'))return;try{const a=items.filter((_,i)=>i!==Number(b.dataset.delete));await save(key,a);drawEditor()}catch(err){notice(err.message)}})};
+let editing=null;const reset=()=>{editing=null;$('formHeading').textContent='Новая запись';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='category'?categoryField():k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}"></textarea>`:`<input data-key="${k}" value="">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))};
+const list=()=>{$('itemList').innerHTML=items.map((x,i)=>`<div class="item row"><strong>${esc(x.title||x.nick||'Запись')}</strong><div class="actions"><button class="secondary" data-edit="${i}">Изменить</button><button class="danger" data-delete="${i}">Удалить</button></div></div>`).join('');e.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{editing=Number(b.dataset.edit);$('formHeading').textContent='Редактирование';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='category'?categoryField(items[editing][k]):k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}">${esc(k==='questions'?JSON.stringify(items[editing][k]||[],null,2):items[editing][k])}</textarea>`:`<input data-key="${k}" value="${esc(items[editing][k])}">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))});e.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить запись?'))return;try{const a=items.filter((_,i)=>i!==Number(b.dataset.delete));await save(key,a);drawEditor()}catch(err){notice(err.message)}})};
 reset();list();$('clearItem').onclick=reset;$('saveItem').onclick=async()=>{try{const x=editing===null?{id:crypto.randomUUID()}:structuredClone(items[editing]);e.querySelectorAll('[data-key]').forEach(input=>{let v=input.dataset.key==='body'?input.value:input.value.trim();if(input.dataset.key==='questions')v=JSON.parse(v||'[]');if(['pass','minutes'].includes(input.dataset.key))v=Number(v);x[input.dataset.key]=v});if(key==='photos'&&$('itemUpload').files[0]){const file=$('itemUpload').files[0];x.url=await upload(file);if(!x.title)x.title=file.name.replace(/\.[^.]+$/,'')}if(key==='photos'&&!urlOk(x.url))throw Error('Укажите URL фотографии или загрузите файл');if(key==='laws'&&!urlOk(x.url))throw Error('Некорректная ссылка');if(key==='tests'&&!Array.isArray(x.questions))throw Error('Вопросы должны быть массивом JSON');const next=[...items];if(editing===null)next.push(x);else next[editing]=x;await save(key,next);drawEditor()}catch(err){notice(err.message)}}}
 
 // Удобный редактор экзаменов: поля вместо ручного JSON.

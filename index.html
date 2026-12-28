@@ -11,7 +11,41 @@ textarea{resize:vertical}
 
 .photo-thumb{display:block;width:100%;padding:0;background:#0c121c;border:0;border-radius:9px;overflow:hidden;cursor:zoom-in;text-align:left}.photo-thumb img{display:block;width:100%;height:auto}.gallery .photo-thumb img{height:220px;object-fit:cover}.photo-thumb:focus-visible{outline:2px solid #ff6b7d;outline-offset:3px}.inline-photo{width:fit-content;max-width:100%;margin:8px 0}.inline-photo img{width:auto;max-width:100%;max-height:430px;object-fit:contain}
 #photoViewer{width:min(1100px,96vw);max-width:96vw;max-height:94vh;padding:14px;border:1px solid #495466;border-radius:14px;background:#0c121c;color:#fff;overflow:auto}#photoViewer::backdrop{background:rgba(0,0,0,.86)}#photoViewer figure{margin:0;text-align:center}#photoViewer img{display:block;max-width:100%;max-height:72vh;width:auto;height:auto;object-fit:contain;margin:0 auto;border-radius:7px}#photoViewer figcaption{padding:10px 0;overflow-wrap:anywhere}#photoViewer .viewer-controls{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0 12px}.format-tools input[hidden]{display:none}
-</style></head><body><header><nav><button class="logo" data-page="landing">СОБР</button><button class="secondary" data-page="tests">Экзамены</button><button class="secondary" data-page="roster">Личный состав</button><button class="secondary" data-page="laws">Законы</button><button class="secondary" data-page="photos">Фотографии</button><span id="customNav"></span><button data-page="admin">⚙ Руководство</button></nav></header><main>
+
+/* Compact navigation: the sections stay separate, only their presentation changes. */
+.site-header{background:#0d111a;border-bottom:1px solid #252e3d;box-shadow:0 10px 24px #0003;z-index:20}
+.site-header nav{max-width:1180px;min-height:70px;padding:12px 16px;flex-wrap:nowrap;gap:22px}
+.site-header .logo{margin:0 auto 0 0;padding:8px 0;font-size:25px;white-space:nowrap;letter-spacing:3px}
+#navLinks,#customNav{display:flex;align-items:center;gap:5px;min-width:0}
+.site-header .nav-link,.site-header .nav-group-toggle{background:transparent;color:#c6cedb;font-size:13px;font-weight:700;white-space:nowrap;padding:11px 10px;border-radius:7px;line-height:1.2;transition:background .15s,color .15s}
+.site-header .nav-link:hover,.site-header .nav-group-toggle:hover,.site-header .nav-group-toggle[aria-expanded=true]{background:#222b3a;color:white}
+.site-header .nav-link.is-active,.site-header .nav-group-toggle.is-active{background:#331b27;color:#ff8793}
+.site-header .nav-admin{margin-left:7px;white-space:nowrap;background:#c82c40;padding:11px 13px;font-size:13px;transition:background .15s}
+.site-header .nav-admin:hover,.site-header .nav-admin.is-active{background:#ea3b50}
+.nav-group{position:relative}
+.nav-group-toggle{display:flex;align-items:center;gap:7px}
+.nav-chevron{width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin-top:-3px;transition:transform .15s}
+.nav-group-toggle[aria-expanded=true] .nav-chevron{transform:rotate(225deg);margin-top:3px}
+.nav-dropdown{position:absolute;top:calc(100% + 8px);left:0;width:278px;max-width:calc(100vw - 32px);max-height:min(65vh,480px);overflow:auto;padding:6px;border:1px solid #354050;border-radius:11px;background:#151b26;box-shadow:0 14px 40px #0009;z-index:30}
+.nav-group:last-child .nav-dropdown{left:auto;right:0}
+.nav-dropdown[hidden]{display:none}
+.nav-dropdown button{display:block;width:100%;text-align:left;background:transparent;color:#e3e7ed;border-radius:6px;padding:12px 11px;line-height:1.35;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.nav-dropdown button:hover,.nav-dropdown button.is-active{background:#302331;color:#ff8b99}
+.site-header button:focus-visible{outline:2px solid #ff7786;outline-offset:3px}
+#navToggle{display:none;background:#242d3c;white-space:nowrap;font-size:14px;padding:10px 13px}
+.hamburger{margin-right:5px}
+@media(max-width:1100px){
+ .site-header nav{min-height:64px;gap:12px;flex-wrap:wrap}
+ #navToggle{display:block}
+ #navLinks{display:none;width:100%;flex-direction:column;align-items:stretch;gap:3px;max-height:calc(100dvh - 84px);overflow:auto;padding:4px 0 12px}
+ #navLinks.is-open{display:flex}
+ #customNav{display:flex;flex-direction:column;align-items:stretch;gap:3px}
+ .site-header .nav-link,.site-header .nav-group-toggle,.site-header .nav-admin{width:100%;text-align:left;white-space:normal;font-size:14px;padding:12px;margin:0}
+ .nav-group-toggle{justify-content:space-between}
+ .nav-dropdown,.nav-group:last-child .nav-dropdown{position:static;width:auto;max-width:none;max-height:none;overflow:visible;margin:3px 0 7px 12px;box-shadow:none;background:#171e29}
+}
+@media(prefers-reduced-motion:reduce){.site-header *{transition:none!important}}
+</style></head><body><header class="site-header"><nav aria-label="Основная навигация"><button type="button" class="logo" data-page="landing" aria-label="СОБР — главная">СОБР</button><button type="button" id="navToggle" aria-expanded="false" aria-controls="navLinks"><span class="hamburger" aria-hidden="true">☰</span> Меню</button><div id="navLinks"><button type="button" class="nav-link" data-page="tests">Экзамены</button><button type="button" class="nav-link" data-page="roster">Личный состав</button><div id="customNav"></div><button type="button" class="nav-link" data-page="photos">Фотографии</button><button type="button" class="nav-admin" data-page="admin">⚙ Руководство</button></div></nav></header><main>
 <section id="landing"><div class="hero" id="hero"><div><div class="eyebrow">RMRP • ОКРУГ ЛУБЯНКА</div><h1 id="heroTitle">СОБР<br><span>ВЫБОР СИЛЬНЕЙШИХ</span></h1><div id="heroText" class="formatted-text">Не каждый готов принять вызов. Здесь ценят дисциплину, командную работу и способность действовать уверенно в сложной ситуации.</div></div></div><div class="grid" id="features"></div><div class="card row"><div><div class="eyebrow">ГОТОВ ПРОЯВИТЬ СЕБЯ?</div><h2 id="ctaTitle">ТВОЁ МЕСТО МОЖЕТ БЫТЬ ЗДЕСЬ</h2><div id="ctaText" class="formatted-text">Изучи правила, проверь свои знания и сделай первый шаг к вступлению в СОБР округа Лубянка.</div></div><button id="ctaButton">К экзаменам →</button></div></section>
 <section id="tests" class="hidden"><h1>Экзамены СОБР</h1><div id="testCatalog" class="grid"></div><div id="testRunner" class="card hidden"></div></section>
 <section id="roster" class="hidden"><h1>Личный состав СОБР</h1><div class="card scroll"><table><thead><tr><th>Ник</th><th>Позывной</th><th>Должность</th><th>Звание</th></tr></thead><tbody id="rosterRows"></tbody></table></div></section>
@@ -20,4 +54,4 @@ textarea{resize:vertical}
 <section id="custom" class="hidden"><h1 id="customTitle"></h1><div class="card formatted-text" id="customBody"></div></section>
 <section id="admin" class="hidden"><h1>Панель руководства</h1><div class="card" id="authCard"><h2>Вход в руководство</h2><p class="muted">Войдите по email и паролю. Владелец назначается при настройке базы данных.</p><label>Email<input id="email" type="email" autocomplete="username"></label><label>Пароль<input id="password" type="password" autocomplete="current-password"></label><div class="actions"><button id="login">Войти</button><button type="button" class="secondary" id="forgotPassword">Забыли пароль?</button><button class="secondary" id="signup">Зарегистрировать владельца (первый запуск)</button></div><p id="resetMessage" role="status" class="muted" aria-live="polite"></p></div><div class="card hidden" id="recoveryCard"><h2>Новый пароль</h2><p class="muted">Укажите новый пароль для своего аккаунта (не менее 12 символов).</p><label>Новый пароль<input id="recoveryPassword" type="password" autocomplete="new-password" minlength="12"></label><label>Повторите пароль<input id="confirmPassword" type="password" autocomplete="new-password" minlength="12"></label><div class="actions"><button id="saveNewPassword" type="button">Сохранить новый пароль</button><button id="cancelRecovery" type="button" class="secondary">Отмена</button></div><p id="recoveryMessage" role="status" class="muted" aria-live="polite"></p></div><div id="adminPanel" class="hidden"><div class="card row"><div><strong id="currentUser"></strong><p class="muted">Изменения сохраняются в общей базе данных.</p></div><div class="actions"><button class="secondary" id="changePassword">Сменить пароль</button><button class="secondary" id="logout">Выйти</button></div></div><div id="editorNav" class="actions"></div><div id="editor" class="card"></div></div></section>
 <p id="status" role="status"></p></main><dialog id="photoViewer" aria-label="Просмотр фотографии"><div class="viewer-controls"><span id="photoViewCount" class="muted"></span><button type="button" id="photoClose" class="secondary" aria-label="Закрыть фото">Закрыть ×</button></div><figure><img id="photoViewImage" alt=""><p id="photoViewError" class="hidden">Не удалось загрузить фото. Проверьте ссылку.</p><figcaption id="photoViewCaption"></figcaption></figure><div class="viewer-controls"><button type="button" id="photoPrev" class="secondary">← Предыдущее</button><button type="button" id="photoNext" class="secondary">Следующее →</button></div></dialog>
-<script type="module" src="app.js?v=20261228-photo-viewer"></script></body></html>
+<script type="module" src="app.js?v=20261228-grouped-nav"></script></body></html>
