@@ -236,12 +236,134 @@ function categoryField(value='auto'){
  return `<select data-key="category">${options.map(([id,label])=>`<option value="${id}" ${id===selected?'selected':''}>${esc(label)}</option>`).join('')}</select>`;
 }
 function drawEditor(){const e=$('editor');if(section==='recruitment'){const r=data.recruitment;e.innerHTML=`<h2>Редактирование агитации</h2>${[['Заголовок','headline'],['Подзаголовок','subtitle'],['Описание','text'],['Заголовок нижнего блока','ctaTitle'],['Текст нижнего блока','ctaText'],['Название кнопки','ctaLabel'],['Ссылка кнопки (необязательно)','ctaUrl']].map(([label,k])=>`<label>${label}<${k==='text'||k==='ctaText'?'textarea':'input'} data-r="${k}" ${k==='text'||k==='ctaText'?'':'type="text" value="'+esc(r[k])+'"'}>${k==='text'||k==='ctaText'?esc(r[k]):''}${k==='text'||k==='ctaText'?'</textarea>':''}</label>`).join('')}<h3>Преимущества</h3>${r.features.map((f,i)=>`<label>Преимущество ${i+1} — заголовок<input data-feature="${i}" data-prop="title" value="${esc(f.title)}"></label><label>Описание<textarea data-feature="${i}" data-prop="text">${esc(f.text)}</textarea></label>`).join('')}<label>Ссылка на изображение<input id="heroImage" value="${esc(r.image)}"></label><label>Или загрузить изображение (до 5 МБ)<input id="heroUpload" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="saveRecruit">Сохранить агитацию</button>`;bindTabPreview(e);$('saveRecruit').onclick=async()=>{try{const next=structuredClone(r);e.querySelectorAll('[data-r]').forEach(x=>next[x.dataset.r]=x.value);e.querySelectorAll('[data-feature]').forEach(x=>next.features[Number(x.dataset.feature)][x.dataset.prop]=x.value);next.image=$('heroImage').value.trim()||'sobr-hero-red.png';if($('heroUpload').files[0])next.image=await upload($('heroUpload').files[0]);if(next.ctaUrl&&!urlOk(next.ctaUrl))throw Error('Некорректная ссылка кнопки');await save('recruitment',next)}catch(err){notice(err.message)}};return}
-if(section==='users'){usersEditor();return}if(section==='results'){resultsEditor();return}if(section==='tests'){testsEditor();return}
+if(section==='users'){usersEditor();return}if(section==='results'){resultsEditor();return}if(section==='tests'){testsEditor();return}if(section==='tabs'){tabsEditor();return}
 const key=section,items=data[key]||[];const schemas={roster:[['nick','Игровой ник'],['callsign','Позывной'],['rank','Должность'],['militaryRank','Звание']],photos:[['title','Название'],['url','Ссылка на фото']],laws:[['title','Название'],['description','Описание'],['url','Ссылка']],tests:[['title','Название'],['pass','Порог (%)'],['minutes','Время (мин)'],['questions','Вопросы (JSON)']],tabs:[['title','Название'],['category','Категория в меню'],['body','Содержимое']]};
 e.innerHTML=`<h2>${{roster:'Личный состав',photos:'Фотографии',laws:'Законы',tests:'Экзамены',tabs:'Вкладки'}[key]}</h2><p class="muted">Выберите запись для редактирования или создайте новую.</p><div id="itemList"></div><h3 id="formHeading">Новая запись</h3><div id="editFields"></div>${key==='photos'?'<label>Загрузить фото (до 5 МБ)<input type="file" id="itemUpload" accept="image/jpeg,image/png,image/webp"></label>':''}<div class="actions"><button id="saveItem">Сохранить</button><button class="secondary" id="clearItem">Очистить</button></div>`;
 let editing=null;const reset=()=>{editing=null;$('formHeading').textContent='Новая запись';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='category'?categoryField():k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}"></textarea>`:`<input data-key="${k}" value="">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))};
 const list=()=>{$('itemList').innerHTML=items.map((x,i)=>`<div class="item row"><strong>${esc(x.title||x.nick||'Запись')}</strong><div class="actions"><button class="secondary" data-edit="${i}">Изменить</button><button class="danger" data-delete="${i}">Удалить</button></div></div>`).join('');e.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{editing=Number(b.dataset.edit);$('formHeading').textContent='Редактирование';$('editFields').innerHTML=schemas[key].map(([k,label])=>`<label>${label}${k==='category'?categoryField(items[editing][k]):k==='questions'||k==='body'||k==='description'?`<textarea data-key="${k}">${esc(k==='questions'?JSON.stringify(items[editing][k]||[],null,2):items[editing][k])}</textarea>`:`<input data-key="${k}" value="${esc(items[editing][k])}">`}</label>`).join('');if(key==='tabs'||key==='laws')bindTabPreview($('editFields'))});e.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить запись?'))return;try{const a=items.filter((_,i)=>i!==Number(b.dataset.delete));await save(key,a);drawEditor()}catch(err){notice(err.message)}})};
 reset();list();$('clearItem').onclick=reset;$('saveItem').onclick=async()=>{try{const x=editing===null?{id:crypto.randomUUID()}:structuredClone(items[editing]);e.querySelectorAll('[data-key]').forEach(input=>{let v=input.dataset.key==='body'?input.value:input.value.trim();if(input.dataset.key==='questions')v=JSON.parse(v||'[]');if(['pass','minutes'].includes(input.dataset.key))v=Number(v);x[input.dataset.key]=v});if(key==='photos'&&$('itemUpload').files[0]){const file=$('itemUpload').files[0];x.url=await upload(file);if(!x.title)x.title=file.name.replace(/\.[^.]+$/,'')}if(key==='photos'&&!urlOk(x.url))throw Error('Укажите URL фотографии или загрузите файл');if(key==='laws'&&!urlOk(x.url))throw Error('Некорректная ссылка');if(key==='tests'&&!Array.isArray(x.questions))throw Error('Вопросы должны быть массивом JSON');const next=[...items];if(editing===null)next.push(x);else next[editing]=x;await save(key,next);drawEditor()}catch(err){notice(err.message)}}}
+
+// Publish text and photos straight into a selected menu section.
+function mergeTabInformation(existing,addition){
+ const previous=String(existing??'');
+ return !previous.trim()?addition:previous+(previous.endsWith('\n\n')?'':previous.endsWith('\n')?'\n':'\n\n')+addition;
+}
+function tabsEditor(){
+ if(!['owner','high'].includes(role))return;
+ const e=$('editor');
+ const canEdit=()=>['owner','high'].includes(role)&&section==='tabs'&&e.contains(form);
+ const groupOptions=Object.entries(navGroups).map(([id,label])=>`<option value="${id}">${esc(label)}</option>`).join('');
+ e.innerHTML=`<h2>Вкладки и информация</h2>
+  <div class="publish-panel" id="publishPanel">
+   <h3 id="publishHeading">Добавить информацию</h3>
+   <div class="publish-grid">
+    <label>Действие<select id="publishMode"><option value="new">Создать новую вкладку</option><option value="append">Дополнить существующую вкладку</option><option value="edit" disabled>Редактировать вкладку</option></select></label>
+    <label>Куда разместить<select id="publishCategory"><option value="">Выберите категорию</option>${groupOptions}</select></label>
+   </div>
+   <label id="publishTargetWrap" class="hidden">Существующая вкладка<select id="publishTarget"></select></label>
+   <label id="publishTitleWrap">Название вкладки<input id="publishTitle" placeholder="Например, памятка сотрудника"></label>
+   <div id="publishBodyField"><label id="publishBodyLabel">Содержимое<textarea id="publishBody" data-key="body" placeholder="Текст, ссылки и фотографии"></textarea></label></div>
+   <div class="actions"><button type="button" id="publishSave">Опубликовать</button><button type="button" class="secondary" id="publishCancel">Очистить</button></div>
+   <p id="publishFeedback" class="muted small" role="status" aria-live="polite"></p>
+  </div>
+  <h3>Существующие вкладки</h3><div id="publishList"></div>`;
+ const form=$('publishPanel'),mode=$('publishMode'),category=$('publishCategory'),target=$('publishTarget'),title=$('publishTitle'),body=$('publishBody'),feedback=$('publishFeedback'),submit=$('publishSave');
+ const editOption=mode.querySelector('option[value="edit"]');
+ let editingId=null,editSnapshot=null,busy=false;
+ const allTabs=()=>Array.isArray(data.tabs)?data.tabs:[];
+ const say=(message,isError=false)=>{feedback.textContent=message;feedback.classList.toggle('publish-error',isError)};
+ const refreshTargets=()=>{
+  const selected=target.value;
+  const tabs=allTabs().filter(t=>tabCategory(t)===category.value);
+  target.innerHTML='<option value="">Выберите вкладку</option>'+tabs.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('');
+  if(tabs.some(t=>String(t.id)===selected))target.value=selected;
+ };
+ const sync=()=>{
+  const append=mode.value==='append',edit=mode.value==='edit';
+  $('publishHeading').textContent=edit?'Редактировать вкладку':'Добавить информацию';
+  $('publishTargetWrap').classList.toggle('hidden',!append);
+  $('publishTitleWrap').classList.toggle('hidden',append);
+  $('publishBodyLabel').firstChild.textContent=append?'Новая информация (добавится в конец)':'Содержимое';
+  submit.textContent=edit?'Сохранить изменения':append?'Добавить информацию':'Опубликовать';
+  $('publishCancel').textContent=edit?'Отмена':'Очистить';
+  if(append)refreshTargets();
+  submit.disabled=busy||!category.value||(append&&!target.value);
+ };
+ const clear=()=>{
+  editingId=null;editSnapshot=null;mode.value='new';editOption.disabled=true;category.value='';target.value='';title.value='';body.value='';body.dispatchEvent(new Event('input',{bubbles:true}));say('');sync();
+ };
+ const start=(tab,action)=>{
+  if(busy)return;
+  editingId=action==='edit'?String(tab.id):null;editSnapshot=action==='edit'?JSON.stringify([tab.title,tab.category,tab.body]):null;
+  editOption.disabled=action!=='edit';mode.value=action;category.value=tabCategory(tab);
+  title.value=action==='edit'?String(tab.title||''):'';
+  body.value=action==='edit'?String(tab.body||''):'';
+  body.dispatchEvent(new Event('input',{bubbles:true}));
+  sync();if(action==='append'){target.value=String(tab.id);sync()}
+  say('');form.scrollIntoView({block:'start',behavior:'smooth'});body.focus({preventScroll:true});
+ };
+ const drawList=()=>{
+  const tabs=allTabs();
+  $('publishList').innerHTML=Object.entries(navGroups).map(([id,label])=>{
+   const grouped=tabs.filter(t=>tabCategory(t)===id);
+   if(!grouped.length)return '';
+   return `<div class="publish-group"><h4>${esc(label)}</h4>${grouped.map(t=>`<div class="item row"><strong>${esc(t.title||'Без названия')}</strong><div class="actions"><button type="button" class="secondary" data-append="${esc(t.id)}">+ Информация</button><button type="button" class="secondary" data-tab-edit="${esc(t.id)}">Изменить / перенести</button><button type="button" class="danger" data-tab-delete="${esc(t.id)}">Удалить</button></div></div>`).join('')}</div>`;
+  }).join('')||'<p class="muted">Нет вкладок. Создайте первую выше.</p>';
+  const list=$('publishList');
+  list.querySelectorAll('[data-append],[data-tab-edit]').forEach(button=>button.onclick=()=>{
+   const tab=allTabs().find(t=>String(t.id)===(button.dataset.append??button.dataset.tabEdit));
+   if(tab)start(tab,button.hasAttribute('data-append')?'append':'edit');
+  });
+  list.querySelectorAll('[data-tab-delete]').forEach(button=>button.onclick=async()=>{
+   if(busy||!canEdit())return;
+   const id=button.dataset.tabDelete;
+   const tab=allTabs().find(t=>String(t.id)===id);if(!tab||!confirm('Удалить вкладку «'+tab.title+'»?'))return;
+   busy=true;button.disabled=true;sync();
+   try{const latest=await readLatestTabs();if(!canEdit())return;await save('tabs',latest.filter(t=>String(t.id)!==id));if(canEdit()){clear();drawList();say('Вкладка удалена.')}}catch(err){if(canEdit())say(err.message,true)}finally{busy=false;button.disabled=false;if(canEdit())sync()}
+  });
+ };
+ async function readLatestTabs(){
+  if(!db)throw Error('Нет подключения к базе данных');
+  const {data:row,error}=await db.from('site_data').select('value').eq('key','tabs').maybeSingle();
+  if(error)throw error;
+  if(row&&!Array.isArray(row.value))throw Error('Не удалось прочитать вкладки из базы');
+  return row?row.value:[];
+ }
+ mode.onchange=()=>{if(mode.value!=='edit'){editingId=null;editOption.disabled=true}say('');sync()};
+ category.onchange=()=>{say('');sync()};
+ target.onchange=()=>{say('');sync()};
+ $('publishCancel').onclick=()=>{if(!busy)clear()};
+ submit.onclick=async()=>{
+  if(busy||!canEdit())return;
+  const action=mode.value,group=category.value,name=title.value.trim(),addition=body.value.trim(),id=action==='append'?target.value:editingId;
+  if(!Object.hasOwn(navGroups,group)){say('Выберите категорию.',true);return}
+  if(action!=='append'&&!name){say('Введите название вкладки.',true);title.focus();return}
+  if(action!=='edit'&&!addition){say('Введите информацию или добавьте фотографию.',true);body.focus();return}
+  if(form.querySelector('.format-tools button:disabled')){say('Дождитесь загрузки фотографии.',true);return}
+  if(action==='append'&&!id){say('Выберите вкладку.',true);return}
+  busy=true;sync();say('Сохраняю…');
+  const inputs=[mode,category,target,title,body,$('publishCancel')];inputs.forEach(input=>input.disabled=true);
+  try{
+   const latest=await readLatestTabs();
+   if(!canEdit())return;
+   let next, destination=name;
+   if(action==='new')next=[...latest,{id:crypto.randomUUID(),title:name,category:group,body:addition}];
+   else{
+    const index=latest.findIndex(t=>String(t.id)===id);
+    if(index<0)throw Error('Эта вкладка больше не существует. Обновите список.');
+    const current=latest[index];next=[...latest];
+    if(action==='append'){
+     if(tabCategory(current)!==group)throw Error('Вкладка перенесена в другую категорию. Выберите её заново.');
+     destination=current.title;next[index]={...current,body:mergeTabInformation(current.body,addition)};
+    }else{if(JSON.stringify([current.title,current.category,current.body])!==editSnapshot)throw Error('Вкладка была изменена после открытия. Откройте её заново, чтобы не потерять чужие изменения.');next[index]={...current,title:name,category:group,body:body.value}}
+   }
+   await save('tabs',next);
+   if(canEdit()){clear();drawList();say('Опубликовано: '+navGroups[group]+' → '+destination);}
+  }catch(err){if(canEdit())say('Не удалось сохранить: '+err.message,true)}
+  finally{busy=false;inputs.forEach(input=>input.disabled=false);if(canEdit())sync()}
+ };
+ bindTabPreview(form);drawList();sync();
+}
 
 // Удобный редактор экзаменов: поля вместо ручного JSON.
 function testsEditor(){
